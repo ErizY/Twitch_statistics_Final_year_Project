@@ -1,107 +1,120 @@
+from pathlib import Path
+
+import pandas as pd
+import plotly.express as px
 import streamlit as st
-import pandas as pd 
-import plotly_express as px
-import plotly.graph_objects as go
-import datetime
-from PIL import Image
-import time
-import os.path
-import pickle as pkle
-import streamlit.components.v1 as components
 
-st.set_page_config(
-    page_title="HOME",
-    page_icon="	🏠",
-    layout="wide",
-)
+DATA = Path(__file__).parent / "data"
+PURPLE = "#941cc7"
+GREY = "#c9c2cf"
 
-sidebar = st.container()
-head = st.container()
-dataset = st.container()
-
-with dataset:#calling my data
-    games = pd.read_csv('data/popular_games.csv')
-    streamers = pd.read_csv('data/popular_streamers.csv')
-    day_cycle = pd.read_csv('data/Most popular games 7 day cycle - Sheet1.csv')
-
-with sidebar:
-    st.sidebar.title("options")
-    option = st.sidebar.selectbox("Which dataset",("Home","Most popular games","Most popular streamers",))
+st.set_page_config(page_title="Twitch statistics", page_icon="📊", layout="wide")
 
 
-if option =="Most popular games":
-   components.html("""<h1 style="text-align: center; color:#941cc7; font-size:50px; font:" Arial New Roman"; ">Most popular games on Twitch</h1>"""
-)
-   fig3 = fig = px.pie(games, values='Peak viewers', names='Game', color='Game', title='Most popular games of all time')
-   st.plotly_chart(fig3)
-   st.markdown('''
-   <p style="font-family:  Arial, serif; font-size: 14px; font-style: normal; font-weight: normal; color: #941cc7;">The bar chart above shows the most popular games by total viewers</p>
-   ''', unsafe_allow_html=True)
+@st.cache_data
+def load_data():
+    games = pd.read_csv(DATA / "popular_games.csv")
+    streamers = pd.read_csv(DATA / "popular_streamers.csv")
+    week = pd.read_csv(DATA / "Most popular games 7 day cycle - Sheet1.csv")
+    week["date"] = pd.to_datetime(week["date"], format="%m/%d/%y")
+    week["Games"] = week["Games"].replace(
+        {
+            "Counter strike: Global Offensive": "Counter-Strike: Global Offensive",
+            "Dead by daylight": "Dead by Daylight",
+            "Dota": "Dota 2",
+            "Just chatting": "Just Chatting",
+            "Valorant": "VALORANT",
+        }
+    )
+    return games, streamers, week
 
-   fig4 = px.line(day_cycle, x='date', y='views', color='Games', title='Most popular games over the last 7 days')
-   st.plotly_chart(fig4)
-   st.markdown('''
-      <p style="font-family:  Arial, serif; font-size: 14px; font-style: normal; font-weight: normal; color: #941cc7;">The line graph above shows the most popular games in the past 7 days from the 4th of april to the 11th of april 2023 </p>
-      ''', unsafe_allow_html=True)
+
+def bar_chart(df, value, name):
+    """Horizontal bars, largest at the top, with the value on each bar."""
+    df = df.sort_values(value)
+    fig = px.bar(df, x=value, y=name, orientation="h", text=value)
+    fig.update_traces(
+        marker_color=PURPLE,
+        texttemplate="%{x:.3s}",
+        textposition="outside",
+        cliponaxis=False,
+        hovertemplate="%{y}: %{x:,}<extra></extra>",
+    )
+    fig.update_layout(height=60 + 38 * len(df), margin=dict(l=0, r=70, t=10, b=0), bargap=0.35, font_size=14)
+    fig.update_xaxes(visible=False)
+    fig.update_yaxes(title=None, ticksuffix="  ", tickfont_size=14)
+    st.plotly_chart(fig, width="stretch", config={"displayModeBar": False})
 
 
+games, streamers, week = load_data()
 
-if option =="Most popular streamers":
-    components.html(
-        """<h1 style="text-align: center; color:#941cc7; font-size:50px; font:" Arial New Roman"; ">Most popular streamers on Twitch</h1>"""
+st.title("Twitch statistics")
+st.write("The most popular games and streamers on Twitch. A final-year project by Eriz Yusuf.")
+
+games_tab, streamers_tab, about_tab = st.tabs(["Games", "Streamers", "About"])
+
+with games_tab:
+    st.subheader("Most popular games")
+    measure = st.radio("Rank by", ["Peak viewers", "Hours watched"], horizontal=True)
+    ranked = games.assign(**{"Hours watched": games["Watch time (mins)"] / 60})
+    bar_chart(ranked, measure, "Game")
+
+    st.subheader("Viewers by day, 4 to 11 April 2023")
+    names = sorted(week["Games"].unique())
+    chosen = st.multiselect(
+        "Highlight games", names, default=["Just Chatting", "Grand Theft Auto V", "League of Legends"]
+    )
+    colours = ["#941cc7", "#d9480f", "#0b7285", "#2b8a3e", "#1c4fd7", "#c2255c", "#7a5200", "#495057", "#5f3dc4", "#087f5b"]
+    palette = {n: GREY for n in names} | dict(zip(chosen, colours))
+    order = [n for n in names if n not in chosen] + chosen
+    fig = px.line(
+        week, x="date", y="views", color="Games",
+        color_discrete_map=palette, category_orders={"Games": order},
+    )
+    fig.update_traces(hovertemplate="%{fullData.name}: %{y:,}<extra></extra>")
+    for trace in fig.data:
+        trace.line.width = 3 if trace.name in chosen else 1.5
+        trace.showlegend = trace.name in chosen
+    fig.update_layout(
+        height=440, margin=dict(l=0, r=40, t=40, b=0), hovermode="closest", font_size=14,
+        legend=dict(orientation="h", y=1.12, x=0, title=None),
+    )
+    fig.update_xaxes(title=None, tickvals=sorted(week["date"].unique()), tickformat="%-d %b", showgrid=False, tickfont_size=14)
+    fig.update_yaxes(title="Viewers", rangemode="tozero", tickformat="~s")
+    st.plotly_chart(fig, width="stretch", config={"displayModeBar": False})
+
+with streamers_tab:
+    st.subheader("Most popular streamers")
+    left, right = st.columns([2, 1])
+    measure = left.radio("Rank streamers by", ["Peak viewers", "Followers"], horizontal=True)
+    count = right.slider("How many", 5, 25, 10)
+    bar_chart(streamers.nlargest(count, measure), measure, "Channel")
+
+    st.subheader("Find a streamer")
+    search = st.text_input("Channel name", placeholder="For example, shroud")
+    found = streamers[streamers["Channel"].str.contains(search.strip(), case=False, regex=False)]
+    if found.empty:
+        st.info("No channel in this dataset matches that name.")
+    else:
+        st.dataframe(
+            found.sort_values("Peak viewers", ascending=False),
+            hide_index=True,
+            width="stretch",
+            column_config={c: st.column_config.NumberColumn(format="localized") for c in ["Followers", "Peak viewers"]},
         )
 
-    fig = px.bar(streamers.head(10), x='Channel', y='Peak viewers')
-    st.plotly_chart(fig)
-    st.markdown('''
-<p style="font-family:  Arial, serif; font-size: 14px; font-style: normal; font-weight: normal; color: #941cc7;">The bar chart above shows the most popular streamers by peak viewers</p>
-''', unsafe_allow_html=True)
-    fig1 = px.bar(streamers.head(10), x='Channel', y='Followers')
-    st.plotly_chart(fig1)
-    st.markdown('''
-        <p style="font-family:  Arial, serif; font-size: 14px; font-style: normal; font-weight: normal; color: #941cc7;">The bar chart above shows the most popular streamers by total followers</p>
-        ''', unsafe_allow_html=True)
+with about_tab:
+    st.subheader("About the data")
+    st.markdown(
+        f"""
+The data came from the Twitch API and SullyGnome. It covers {len(streamers):,} streamers and
+{len(games)} of the most popular games, plus daily figures for 4 to 11 April 2023.
+It is a snapshot and does not update.
 
+This is an educational project. I do not own the data, I am not affiliated with Twitch,
+and including a game or streamer is not a recommendation.
 
-
-
-
-if option =="Home":
-
-    components.html("""<h2 style="text-align: center; color:#941cc7; font-size:50px; font:" Arial New Roman"; ">Twitch data visualisation project by Eriz Yusuf</h2> """)
-    components.html("""<p style="color:#941cc7; font-size:14px; font:" Arial New Roman"; > This is my data visualisation project for the most popular games and streamers. This sites aim is to help users understand what the most popular games on twitch and find the most popular streamers. Some people use twitch as a guide to find games they want to take an interest in</p>""")
-
-    st.markdown('''
-<h1 style="font-family:  Arial, serif; color: #941cc7;">Disclaimer</h1>
-<p style="font-family:  Arial, serif; font-size: 14px; font-style: normal; font-weight: normal; color: #941cc7;">- I DO NOT OWN THE DATA BEING USED</p>
-<p style="font-family:  Arial, serif; font-size: 14px; font-style: normal; font-weight: normal; color: #941cc7;">- The information was gathered from the Twitch API and Sully Gnome</p>
-<p style="font-family:  Arial, serif; font-size: 14px; font-style: normal; font-weight: normal; color: #941cc7;">- I do not affiliate with Twitch</p>
-<p style="font-family:  Arial, serif; font-size: 14px; font-style: normal; font-weight: normal; color: #941cc7;">- I do not promote any of the games or streamers mentioned; it's just to show the popular games and streams</p>
-<p style="font-family:  Arial, serif; font-size: 14px; font-style: normal; font-weight: normal; color: #941cc7;">- This website is for educational purposes only</p>
-''', unsafe_allow_html=True)
-
-
-
-    st.markdown('''
-<h1 style="font-family:  Arial, serif; color: #941cc7;">FAQ</h1>
-<p style="font-family:  Arial, serif; font-size: 14px; font-style: normal; font-weight: normal; color: #941cc7;">What Channels have you collected data for?
-<p style="font-family:  Arial, serif; font-size: 14px; font-style: normal; font-weight: normal; color: #941cc7;">- The top 100 streamers, and the top 100 games but it has been filtered down to easily undersand.</p>
-<p style="font-family:  Arial, serif; font-size: 14px; font-style: normal; font-weight: normal; color: #941cc7;">- Is this data accurate?</p>
-<p style="font-family:  Arial, serif; font-size: 14px; font-style: normal; font-weight: normal; color: #941cc7;">- This data was collected recently however data on a popular platform changes very quickly as new trends rise </p>
-<p style="font-family:  Arial, serif; font-size: 14px; font-style: normal; font-weight: normal; color: #941cc7;">- This website is for educational purposes only</p>
-
-<h1 style="font-family:  Arial, serif; color: #941cc7;">Contact information</h1>
-<a href="https://www.twitch.tv/sireriz" style="color: #941cc7;">Twitch</a>
-<p style="font-family:  Arial, serif; font-size: 14px; font-style: normal; font-weight: normal; color: #941cc7;">Email feel free to ask me any questions or contact me at eriz.yusuf@outlook.com</p>
-
-''', unsafe_allow_html=True)
-
-
-
-
-
-
-
-
-
-
+**Contact:** [eriz.yusuf@outlook.com](mailto:eriz.yusuf@outlook.com) or
+[sireriz on Twitch](https://www.twitch.tv/sireriz)
+"""
+    )
