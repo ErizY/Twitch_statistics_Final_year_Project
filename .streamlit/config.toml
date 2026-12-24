@@ -1,6 +1,23 @@
+[server]
+enableStaticServing = true
+
+[client]
+toolbarMode = "minimal"
+
 [theme]
-base = "light"
-primaryColor = "#941cc7"
-backgroundColor = "#ffffff"
-secondaryBackgroundColor = "#f4eff7"
-textColor = "#21172a"
+base = "dark"
+primaryColor = "#9b7bf0"
+backgroundColor = "#16141d"
+secondaryBackgroundColor = "#23202d"
+textColor = "#f0eef5"
+borderColor = "#3b3747"
+font = "Archivo, sans-serif"
+headingFont = "Archivo, sans-serif"
+baseFontSize = 17
+baseRadius = "6px"
+showWidgetBorder = true
+
+[[theme.fontFaces]]
+family = "Archivo"
+url = "app/static/archivo.woff2"
+weight = "100 900"
